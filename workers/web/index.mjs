@@ -76,7 +76,11 @@ async function serveStatic(request, env, assetPath) {
   const response = await env.ASSETS.fetch(assetRequest);
   const headers = new Headers(response.headers);
   const path = new URL(request.url).pathname;
-  const isFont = /\.(?:otf|ttf|woff2?)$/i.test(path);
+  // A missing font falls back to the SPA shell; never long-cache that HTML.
+  const isFont =
+    /\.(?:otf|ttf|woff2?)$/i.test(path) &&
+    response.ok &&
+    !(headers.get('content-type') ?? '').startsWith('text/html');
   const noStorePaths = new Set([
     '/sw.js',
     '/firebase-messaging-sw.js',

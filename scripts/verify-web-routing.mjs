@@ -55,6 +55,41 @@ try {
     }
     console.log(`${response.status} ${path}`);
   }
+
+  // Asset-first routing skips the Worker unless wrangler.toml lists the path
+  // in run_worker_first, so check the headers a browser actually receives.
+  const noStore = 'no-store';
+  const revalidate = 'public, max-age=0, must-revalidate';
+  const fontCache = 'public, max-age=604800, stale-while-revalidate=2592000';
+  for (const [path, cacheControl, contentType] of [
+    ['/sw.js', noStore, 'javascript'],
+    ['/firebase-messaging-sw.js', noStore, 'javascript'],
+    ['/flutter_service_worker.js', noStore, 'javascript'],
+    ['/assets/fonts/MaterialIcons-Regular.otf', fontCache, 'font/otf'],
+    ['/missing-font.woff2', revalidate, 'text/html'],
+    ['/main.dart.js', revalidate, 'javascript'],
+    ['/.well-known/assetlinks.json', revalidate, 'application/json'],
+  ]) {
+    const response = await fetch(`${base}${path}`);
+    const actualCache = response.headers.get('cache-control');
+    const actualType = response.headers.get('content-type') ?? '';
+    if (response.status !== 200 || actualCache !== cacheControl ||
+        !actualType.includes(contentType)) {
+      throw new Error(
+        `Unexpected headers for ${path}: ${response.status} ` +
+          `cache-control="${actualCache}" content-type="${actualType}"`,
+      );
+    }
+    if (path.endsWith('assetlinks.json')) {
+      const statements = await response.json();
+      if (!statements.some((entry) => entry.target?.namespace === 'android_app')) {
+        throw new Error('assetlinks.json has no android_app statement');
+      }
+    } else {
+      await response.arrayBuffer();
+    }
+    console.log(`${response.status} ${path} ${actualCache}`);
+  }
 } finally {
   if (process.platform === 'win32') {
     try {

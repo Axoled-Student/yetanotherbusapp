@@ -162,11 +162,23 @@ flutter pub get
 Web 開發／部署工具先切換至 `.node-version` 指定的 Node.js，再執行 `npm ci`。
 支援的安全版本為 Node.js `22.23.4+`、`24.22.1+`、`26.12.1+`（各自的主版本），
 修補 [CVE-2026-111497 / HTTP2Shell](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases)。
-安裝、Web 開發與部署命令會拒絕舊版 Node.js；只更新 npm 套件無法修補 Node 內建的解碼器。
-App 的 `brotli` 套件為純 Dart 實作，未連結此次受影響的原生 C 解碼器。
-`npm run serve:web` 改用 Flutter Web 開發伺服器（`http://127.0.0.1:8080`）。
-Wrangler 依賴的本機 `workerd` 仍內嵌舊版 Brotli，因此暫停以 `wrangler dev`
-執行本機 Worker；Wrangler 僅用於部署，由指定的安全版 Node.js 執行。
+只更新 npm 套件無法修補 Node 內建的解碼器；App 的 `brotli` 套件為純 Dart 實作，未連結此次受影響的原生 C 解碼器。
+
+支援版本只定義於 `package.json` 的 `engines.node`，`scripts/node-version.mjs` 由此推導各主版本的最低版本。
+會檢查 Node.js 版本的 npm 進入點：
+
+| 進入點 | 檢查方式 |
+| --- | --- |
+| `npm ci`／`npm install` | `.npmrc` 的 `engine-strict` 與 `preinstall` |
+| `npm run serve:web` | `preserve:web` |
+| `npm run predeploy:web`、`npm run deploy:web`、`node scripts/stamp-web-build.mjs` | `stamp-web-build.mjs` 匯入 `check-node-version.mjs` |
+
+`npm run test:node`、`npm run test:web`、`npm run verify:web` 不另外檢查版本。
+因為啟用 `engine-strict`，npm 可能在 `preinstall` 執行前就以 `EBADENGINE` 中止安裝；兩種訊息都代表需要更換 Node.js 版本。
+
+`npm run serve:web` 執行 `wrangler dev`，以本機 Worker（`workers/web/index.mjs`）提供 `build/web`，
+與正式站相同地處理宣傳首頁、`/app/`、深層連結與快取標頭；需先完成 `flutter build web`，步驟見下方 Build 的 Web 段落。
+只需要 Flutter App 時直接使用 `flutter run -d chrome`，不需要 Node.js。
 
 ### Run
 
@@ -191,10 +203,12 @@ flutter build web
 本機預覽宣傳首頁與網頁版路由（直接執行 `flutter run -d chrome` 仍只會開 Flutter App）：
 
 ```bash
+flutter build web
 npm ci
-npm run predeploy:web
-npm run verify:web
-npm run serve:web
+npm run predeploy:web   # 為 build/web 加上版本標記
+npm run test:web        # Worker 路由與快取標頭的純 Node 測試（不需先建置）
+npm run verify:web      # 以 wrangler dev 檢查實際路由、快取標頭與 assetlinks.json
+npm run serve:web       # wrangler dev，預設 http://localhost:8787
 ```
 
 Windows

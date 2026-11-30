@@ -6,7 +6,21 @@ compatibility_date = "2026-06-10"
 directory = "./build/web"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/", "/apple-app-site-association", "/.well-known/apple-app-site-association", "/.well-known/appclip"]
+# Assets are served before the Worker unless listed here. Service workers and
+# fonts are listed so workers/web/index.mjs can set their cache-control.
+run_worker_first = [
+  "/",
+  "/apple-app-site-association",
+  "/.well-known/apple-app-site-association",
+  "/.well-known/appclip",
+  "/sw.js",
+  "/firebase-messaging-sw.js",
+  "/flutter_service_worker.js",
+  "/*.otf",
+  "/*.ttf",
+  "/*.woff",
+  "/*.woff2",
+]
 
 [vars]
 PUBLIC_BASE_URL = "https://busapp.avianjay.sbs"

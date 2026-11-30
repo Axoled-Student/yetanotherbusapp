@@ -254,6 +254,8 @@ jobs:
         with:
           name: web-release
           path: build/web
+          # build/web/.well-known/assetlinks.json is a hidden path.
+          include-hidden-files: true
 
   build-windows:
     name: Build Windows
