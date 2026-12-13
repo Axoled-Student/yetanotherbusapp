@@ -17,13 +17,21 @@ import 'route_detail_navigation.dart';
 /// rider's selected cities plus the current one; the snapshot endpoint is the
 /// same one behind 全公車地圖, so no per-route polling is involved.
 class PlateSearchScreen extends StatefulWidget {
-  const PlateSearchScreen({this.providers, this.loadSnapshot, super.key});
+  const PlateSearchScreen({
+    this.providers,
+    this.loadSnapshot,
+    this.now,
+    super.key,
+  });
 
   /// Test seam: the cities to search. Defaults to the rider's cities.
   final List<BusProvider>? providers;
 
   /// Test seam: how a city's snapshot is fetched. Defaults to the repository.
   final CitySnapshotLoader? loadSnapshot;
+
+  /// Test seam: the clock used to age displayed reports without polling.
+  final DateTime Function()? now;
 
   @override
   State<PlateSearchScreen> createState() => _PlateSearchScreenState();
@@ -34,6 +42,9 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
   PlateSearchIndex? _index;
   bool _loading = true;
   int _loadSerial = 0;
+  Timer? _staleTimer;
+
+  DateTime _now() => widget.now?.call() ?? DateTime.now();
 
   @override
   void initState() {
@@ -43,6 +54,7 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
 
   @override
   void dispose() {
+    _staleTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -72,6 +84,34 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
     setState(() {
       _index = index;
       _loading = false;
+    });
+    _scheduleStaleUpdate();
+  }
+
+  // Snapshots are fetched only on entry or refresh. Age the currently matching
+  // results locally, including their stale labels and their order in the list.
+  void _scheduleStaleUpdate() {
+    _staleTimer?.cancel();
+    final now = _now();
+    final results = searchBusesByPlate(
+      _index?.snapshots ?? const [],
+      _controller.text,
+      now: now,
+    );
+    DateTime? next;
+    for (final result in results) {
+      if (result.isStale(now)) continue;
+      // The staleness check uses a strict > comparison.
+      final becomesStale = result.reportedAt!
+          .add(plateReportStaleAfter)
+          .add(const Duration(milliseconds: 1));
+      if (next == null || becomesStale.isBefore(next)) next = becomesStale;
+    }
+    if (next == null) return;
+    _staleTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleStaleUpdate();
     });
   }
 
@@ -130,7 +170,12 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
         text: l10n.plateSearchPrompt,
       );
     } else {
-      final results = searchBusesByPlate(index?.snapshots ?? const [], query);
+      final now = _now();
+      final results = searchBusesByPlate(
+        index?.snapshots ?? const [],
+        query,
+        now: now,
+      );
       if (results.isEmpty) {
         body = _Message(
           key: const ValueKey('plate-search-empty'),
@@ -138,7 +183,6 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
           text: l10n.plateSearchNoResults,
         );
       } else {
-        final now = DateTime.now();
         body = ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           itemCount: results.length,
@@ -179,19 +223,28 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
                   enableSuggestions: false,
                   textCapitalization: TextCapitalization.characters,
                   textInputAction: TextInputAction.search,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _scheduleStaleUpdate();
+                  },
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.pin_outlined),
                     hintText: l10n.plateSearchHint,
                   ),
                 ),
               ),
-              if (index != null && index.partial)
+              if (index != null && (index.partial || index.incomplete))
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: Text(
-                    l10n.plateSearchPartialFailure,
-                    key: const ValueKey('plate-search-partial'),
+                    index.partial
+                        ? l10n.plateSearchPartialFailure
+                        : l10n.busMapDataIncomplete,
+                    key: ValueKey(
+                      index.partial
+                          ? 'plate-search-partial'
+                          : 'plate-search-incomplete',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
                     ),

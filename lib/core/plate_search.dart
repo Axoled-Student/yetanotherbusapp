@@ -129,6 +129,8 @@ class PlateSearchIndex {
 
   bool get allFailed => snapshots.isEmpty && failed.isNotEmpty;
   bool get partial => snapshots.isNotEmpty && failed.isNotEmpty;
+
+  bool get incomplete => snapshots.any((snapshot) => snapshot.truncated);
 }
 
 typedef CitySnapshotLoader = Future<CityBusSnapshot> Function(

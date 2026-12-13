@@ -10,6 +10,7 @@ CityBusSnapshot _snapshot(
   String plate, {
   DateTime? updatedAt,
   bool stale = false,
+  bool truncated = false,
 }) => CityBusSnapshot(
   provider: provider,
   buses: [
@@ -31,19 +32,25 @@ CityBusSnapshot _snapshot(
   ttlSeconds: 15,
   updatedAt: DateTime.now(),
   stale: stale,
+  truncated: truncated,
 );
 
 Future<void> _pump(
   WidgetTester tester, {
   required List<BusProvider> providers,
   required CitySnapshotLoader load,
+  DateTime Function()? now,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       locale: const Locale('zh', 'TW'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: PlateSearchScreen(providers: providers, loadSnapshot: load),
+      home: PlateSearchScreen(
+        providers: providers,
+        loadSnapshot: load,
+        now: now,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -116,6 +123,35 @@ void main() {
     expect(find.byKey(const ValueKey('plate-result-stale')), findsOneWidget);
   });
 
+  testWidgets('a visible report ages without refetching or typing', (
+    tester,
+  ) async {
+    var now = DateTime(2026, 12, 13, 12);
+    var requests = 0;
+    await _pump(
+      tester,
+      providers: [BusProvider.tpe],
+      now: () => now,
+      load: (p) async {
+        requests++;
+        return _snapshot(
+          p,
+          'KKA-1234',
+          updatedAt: now.subtract(const Duration(minutes: 2, seconds: 59)),
+        );
+      },
+    );
+
+    await _type(tester, 'kka');
+    expect(find.byKey(const ValueKey('plate-result-stale')), findsNothing);
+
+    const elapsed = Duration(seconds: 2);
+    now = now.add(elapsed);
+    await tester.pump(elapsed);
+    expect(find.byKey(const ValueKey('plate-result-stale')), findsOneWidget);
+    expect(requests, 1);
+  });
+
   testWidgets('a city that fails is flagged but the others still search', (
     tester,
   ) async {
@@ -132,6 +168,24 @@ void main() {
 
     expect(find.byKey(const ValueKey('plate-search-partial')), findsOneWidget);
     expect(find.text('KKA-1234'), findsOneWidget);
+  });
+
+  testWidgets('a truncated city snapshot warns on a negative result', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      providers: [BusProvider.tpe],
+      load: (p) async => _snapshot(p, 'KKA-1234', truncated: true),
+    );
+
+    await _type(tester, 'ZZZ999');
+
+    expect(find.byKey(const ValueKey('plate-search-empty')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('plate-search-incomplete')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('every city failing offers a retry that recovers', (tester) async {
